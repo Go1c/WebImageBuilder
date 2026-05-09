@@ -83,7 +83,7 @@ create table if not exists assets (
   task_id uuid references generation_tasks(id) on delete cascade,
   user_id uuid references users(id) on delete cascade,
   anonymous_device_id uuid references anonymous_devices(id) on delete cascade,
-  asset_type text not null check (asset_type in ('reference', 'mask', 'result')),
+  asset_type text not null check (asset_type in ('reference', 'mask', 'result', 'export_source', 'export_result')),
   storage_key text not null unique,
   url text not null,
   mime_type text,
@@ -94,6 +94,27 @@ create table if not exists assets (
 
 create index if not exists assets_task_idx on assets(task_id);
 create index if not exists assets_user_idx on assets(user_id, created_at desc);
+
+create table if not exists exports (
+  id uuid primary key default gen_random_uuid(),
+  actor_type text not null check (actor_type in ('anonymous', 'user')),
+  user_id uuid references users(id) on delete cascade,
+  anonymous_device_id uuid references anonymous_devices(id) on delete cascade,
+  format text not null check (format in ('slice-zip', 'psd')),
+  source_type text not null,
+  status text not null check (status in ('queued', 'running', 'succeeded', 'failed')),
+  input_asset_ids uuid[] not null default '{}',
+  result_asset_id uuid references assets(id) on delete set null,
+  options jsonb not null default '{}',
+  item_count integer not null default 0,
+  size_bytes integer,
+  spend_credits integer not null default 0,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists exports_user_idx on exports(user_id, created_at desc);
+create index if not exists exports_anon_idx on exports(anonymous_device_id, created_at desc);
 
 create table if not exists invites (
   id uuid primary key default gen_random_uuid(),

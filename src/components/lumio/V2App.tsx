@@ -1,13 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { V2TopBar, V2Page, type V2NavKey } from "./V2Chrome";
 import { PromptHero } from "./PromptHero";
 import { StyleCardGrid } from "./StyleCardGrid";
-import { BatchCanvas } from "./BatchCanvas";
+import { BatchCanvas, type BatchCellAction } from "./BatchCanvas";
 import { Inspector, defaultInspectorParams, type InspectorParams } from "./Inspector";
 import { ProjectsGrid } from "./ProjectCard";
 import { useV2Generate, useV2Sessions, useV2UIMode } from "./hooks";
+import { AssetEditor, type AssetEditorSource } from "./AssetEditor";
 
 const MODELS = [
   { key: "gpt-image-2" as const, label: "GPT Image 2" },
@@ -26,6 +27,9 @@ export function V2App({
   const [style, setStyle] = useState("none");
   const [params, setParams] = useState<InspectorParams>(defaultInspectorParams);
   const [locked, setLocked] = useState<Partial<Record<keyof InspectorParams, boolean>>>({});
+  const [editingSource, setEditingSource] = useState<AssetEditorSource | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const uploadInputRef = useRef<HTMLInputElement | null>(null);
   const gen = useV2Generate();
   const { sessions, create } = useV2Sessions();
 
@@ -60,6 +64,49 @@ export function V2App({
     return out;
   }
 
+  function handleCellAction(id: string, action: BatchCellAction) {
+    if (action !== "edit") return;
+    const cell = gen.cells.find((item) => item.id === id);
+    if (!cell?.imageUrl) return;
+    setEditingSource({
+      assetId: cell.id,
+      imageUrl: cell.imageUrl,
+      title: "编辑素材"
+    });
+  }
+
+  async function uploadExportSource(file: File) {
+    setUploadError(null);
+    try {
+      const presignResponse = await fetch("/api/uploads/presign", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ mimeType: file.type || "image/png", assetType: "export_source" })
+      });
+      const presign = await presignResponse.json();
+      if (!presignResponse.ok) {
+        throw new Error(presign?.error?.message ?? `HTTP ${presignResponse.status}`);
+      }
+
+      const uploadResponse = await fetch(presign.uploadUrl, {
+        method: "PUT",
+        headers: { "content-type": file.type || "image/png" },
+        body: file
+      });
+      if (!uploadResponse.ok) {
+        throw new Error(`Upload failed (${uploadResponse.status})`);
+      }
+
+      setEditingSource({
+        assetId: presign.assetId,
+        imageUrl: presign.url,
+        title: file.name || "UI 截图转素材包"
+      });
+    } catch (event) {
+      setUploadError(event instanceof Error ? event.message : "Upload failed");
+    }
+  }
+
   return (
     <div className="v2-app">
       <V2TopBar mode={mode} onModeChange={setMode} current={page} onNavigate={navigate} />
@@ -82,6 +129,24 @@ export function V2App({
             })}
           />
 
+          <div className="v2-export-entry">
+            <button type="button" onClick={() => uploadInputRef.current?.click()}>
+              UI 截图转素材包
+            </button>
+            <input
+              ref={uploadInputRef}
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              hidden
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.currentTarget.value = "";
+                if (file) void uploadExportSource(file);
+              }}
+            />
+            {uploadError && <span>{uploadError}</span>}
+          </div>
+
           {mode === "basic" ? (
             <>
               <h2 style={{ margin: "32px 0 8px", fontSize: 14, fontWeight: 600, color: "var(--studio-muted)", textTransform: "uppercase", letterSpacing: "0.08em" }}>
@@ -91,7 +156,7 @@ export function V2App({
 
               {gen.cells.length > 0 && (
                 <div style={{ marginTop: 32, maxWidth: 880, marginLeft: "auto", marginRight: "auto" }}>
-                  <BatchCanvas cells={gen.cells} cols={2} />
+                  <BatchCanvas cells={gen.cells} cols={2} onCellAction={handleCellAction} />
                 </div>
               )}
             </>
@@ -115,7 +180,7 @@ export function V2App({
                     <p>左侧选风格，顶部输入 prompt，按生成会铺 4 张。</p>
                   </div>
                 ) : (
-                  <BatchCanvas cells={gen.cells} cols={2} />
+                  <BatchCanvas cells={gen.cells} cols={2} onCellAction={handleCellAction} />
                 )}
               </main>
 
@@ -141,7 +206,7 @@ export function V2App({
         <V2Page title="作品集" subtitle="你生成过的所有作品，最近优先。">
           {gen.cells.length > 0 ? (
             <div style={{ maxWidth: 1100 }}>
-              <BatchCanvas cells={gen.cells} cols={4} />
+              <BatchCanvas cells={gen.cells} cols={4} onCellAction={handleCellAction} />
             </div>
           ) : (
             <div className="v2-empty"><h2>还没有作品</h2><p>到「创作」试试看。</p></div>
@@ -155,6 +220,10 @@ export function V2App({
 
       {page === "learn" && (
         <V2Page title="教程" subtitle="prompt 工程入门 / 风格手册 — P3 阶段开放。" />
+      )}
+
+      {editingSource && (
+        <AssetEditor source={editingSource} onClose={() => setEditingSource(null)} />
       )}
     </div>
   );

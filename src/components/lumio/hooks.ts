@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback } from "react";
 
-export type GeneratedImage = { key: string; url: string; mimeType: string };
+export type GeneratedImage = { id?: string; key: string; url: string; mimeType: string };
 
 export type V2GenerateInput = {
   prompt: string;
@@ -81,7 +81,7 @@ export function useV2Generate() {
         taskId: ok.taskId ?? null,
         remaining: ok.quota?.remaining ?? null,
         cells: ok.images.map((img, i) => ({
-          id: img.key || `done-${i}`,
+          id: img.id || img.key || `done-${i}`,
           state: "done",
           imageUrl: img.url
         }))

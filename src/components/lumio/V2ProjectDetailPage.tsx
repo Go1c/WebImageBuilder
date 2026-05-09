@@ -1,13 +1,16 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { V2TopBar, V2Page } from "./V2Chrome";
 import { useV2Project, useV2UIMode } from "./hooks";
-import { BatchCanvas } from "./BatchCanvas";
+import { BatchCanvas, type BatchCellAction } from "./BatchCanvas";
+import { AssetEditor, type AssetEditorSource } from "./AssetEditor";
 
 export function V2ProjectDetailPage({ id }: { id: string }) {
   const [mode, setMode] = useV2UIMode();
   const { project, tasks, loading, error } = useV2Project(id);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [editingSource, setEditingSource] = useState<AssetEditorSource | null>(null);
 
   const cells = useMemo(() => {
     return tasks.flatMap((t) =>
@@ -19,6 +22,22 @@ export function V2ProjectDetailPage({ id }: { id: string }) {
       }))
     );
   }, [tasks]);
+
+  function openEditorForAsset(assetId: string) {
+    const cell = cells.find((item) => item.id === assetId);
+    if (!cell?.imageUrl) return;
+    setEditingSource({
+      assetId: cell.id,
+      imageUrl: cell.imageUrl,
+      title: project?.title ? `${project.title} · 编辑素材` : "编辑素材"
+    });
+  }
+
+  function handleCellAction(id: string, action: BatchCellAction) {
+    if (action === "edit") {
+      openEditorForAsset(id);
+    }
+  }
 
   return (
     <div className="v2-app">
@@ -64,13 +83,21 @@ export function V2ProjectDetailPage({ id }: { id: string }) {
               </div>
             )}
 
-            <div style={{ marginBottom: 24, display: "flex", gap: 12 }}>
+            <div style={{ marginBottom: 24, display: "flex", gap: 12, flexWrap: "wrap" }}>
               <button
                 type="button"
                 onClick={() => window.location.assign(`/v2?project=${id}`)}
                 className="v2-prompt__submit"
               >
                 + 在此项目下生成
+              </button>
+              <button
+                type="button"
+                className="v2-secondary-button"
+                disabled={selectedIds.length === 0}
+                onClick={() => selectedIds[0] && openEditorForAsset(selectedIds[0])}
+              >
+                导出选中 ({selectedIds.length})
               </button>
             </div>
 
@@ -80,11 +107,26 @@ export function V2ProjectDetailPage({ id }: { id: string }) {
                 <p>{loading ? "" : "点上面按钮，开始第一张生成。"}</p>
               </div>
             ) : (
-              <BatchCanvas cells={cells} cols={4} virtualize />
+              <BatchCanvas
+                cells={cells}
+                cols={4}
+                virtualize
+                selectable
+                selectedIds={selectedIds}
+                onCellSelectionChange={(assetId, selected) => {
+                  setSelectedIds((items) =>
+                    selected ? Array.from(new Set([...items, assetId])) : items.filter((id) => id !== assetId)
+                  );
+                }}
+                onCellAction={handleCellAction}
+              />
             )}
           </>
         )}
       </V2Page>
+      {editingSource && (
+        <AssetEditor source={editingSource} onClose={() => setEditingSource(null)} />
+      )}
     </div>
   );
 }

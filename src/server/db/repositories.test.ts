@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   createTask,
   createSession,
+  getAssetForActor,
   getUserInviteCode,
   getQuotaState,
   getSession,
@@ -10,6 +11,8 @@ import {
   listSessions,
   listHistory,
   markTaskSucceeded,
+  recordExport,
+  recordUploadedAsset,
   resolveActor
 } from "./repositories";
 import type { NormalizedGenerationInput } from "../domain/models";
@@ -143,6 +146,53 @@ describe("local repository fallback", () => {
         assets: [{ type: "result", url: "data:image/png;base64,djI=" }]
       }
     ]);
+  });
+
+  it("stores export source assets by owner and records export audit rows locally", async () => {
+    const actor = await resolveActor({
+      authUser: null,
+      deviceId: `device-${randomUUID()}`,
+      ipHash: `ip-${randomUUID()}`
+    });
+    const otherActor = await resolveActor({
+      authUser: null,
+      deviceId: `device-${randomUUID()}`,
+      ipHash: `ip-${randomUUID()}`
+    });
+
+    const assetId = await recordUploadedAsset({
+      userId: null,
+      anonymousDeviceId: actor.type === "anonymous" ? actor.anonymousDeviceId : null,
+      assetType: "export_source",
+      storageKey: "local/export-source.png",
+      url: "data:image/png;base64,ZmFrZQ==",
+      mimeType: "image/png",
+      width: 32,
+      height: 16
+    });
+
+    await expect(getAssetForActor(actor, assetId)).resolves.toMatchObject({
+      id: assetId,
+      assetType: "export_source",
+      storageKey: "local/export-source.png",
+      url: "data:image/png;base64,ZmFrZQ=="
+    });
+    await expect(getAssetForActor(otherActor, assetId)).resolves.toBeNull();
+
+    const exportId = await recordExport({
+      actor,
+      format: "slice-zip",
+      sourceType: "asset",
+      status: "succeeded",
+      inputAssetIds: [assetId],
+      resultAssetId: "result-asset",
+      options: { includeFullImage: true },
+      itemCount: 1,
+      sizeBytes: 2048,
+      spendCredits: 0
+    });
+
+    expect(exportId).toMatch(/\S/);
   });
 });
 

@@ -12,16 +12,24 @@ export type BatchCell = {
   errorMessage?: string;
 };
 
+export type BatchCellAction = "upscale" | "seed" | "save" | "variation" | "edit";
+
 export function BatchCanvas({
   cells,
   cols,
   virtualize = false,
-  onCellAction
+  onCellAction,
+  selectable = false,
+  selectedIds = [],
+  onCellSelectionChange
 }: {
   cells: BatchCell[];
   cols?: 2 | 3 | 4;
   virtualize?: boolean;
-  onCellAction?: (id: string, action: "upscale" | "seed" | "save" | "variation") => void;
+  onCellAction?: (id: string, action: BatchCellAction) => void;
+  selectable?: boolean;
+  selectedIds?: string[];
+  onCellSelectionChange?: (id: string, selected: boolean) => void;
 }) {
   const c = cols ?? (cells.length > 4 ? 4 : 2);
   const cls = `v2-canvas ${c === 3 ? "cols-3" : c === 4 ? "cols-4" : "cols-2"}`;
@@ -84,6 +92,9 @@ export function BatchCanvas({
           cols={c}
           virtual={useVirtual}
           onAction={onCellAction}
+          selectable={selectable}
+          selected={selectedIds.includes(cell.id)}
+          onSelectionChange={onCellSelectionChange}
         />
       ))}
     </div>
@@ -95,13 +106,19 @@ function Cell({
   index,
   cols,
   virtual,
-  onAction
+  onAction,
+  selectable,
+  selected,
+  onSelectionChange
 }: {
   cell: BatchCell;
   index: number;
   cols: number;
   virtual: boolean;
-  onAction?: (id: string, action: "upscale" | "seed" | "save" | "variation") => void;
+  onAction?: (id: string, action: BatchCellAction) => void;
+  selectable: boolean;
+  selected: boolean;
+  onSelectionChange?: (id: string, selected: boolean) => void;
 }) {
   const positional: CSSProperties = virtual
     ? {
@@ -123,8 +140,18 @@ function Cell({
       {cell.state === "done" && cell.imageUrl && (
         <>
           <img src={cell.imageUrl} alt="" loading="lazy" />
+          {selectable && (
+            <label className="v2-cell__select" title="选择">
+              <input
+                type="checkbox"
+                checked={selected}
+                onChange={(event) => onSelectionChange?.(cell.id, event.target.checked)}
+              />
+            </label>
+          )}
           {onAction && (
             <div style={{ position: "absolute", bottom: 8, right: 8, display: "flex", gap: 4 }}>
+              <button type="button" title="编辑素材" onClick={() => onAction(cell.id, "edit")} style={iconBtn}>编辑</button>
               <button type="button" title="放大" onClick={() => onAction(cell.id, "upscale")} style={iconBtn}>4×</button>
               <button type="button" title="复用 seed" onClick={() => onAction(cell.id, "seed")} style={iconBtn}>⌖</button>
               <button type="button" title="保存" onClick={() => onAction(cell.id, "save")} style={iconBtn}>↓</button>

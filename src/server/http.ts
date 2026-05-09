@@ -3,8 +3,10 @@ import { NextResponse } from "next/server";
 export type ApiErrorCode =
   | "bad_request"
   | "unauthorized"
+  | "forbidden"
   | "quota_exhausted"
   | "rate_limited"
+  | "export_too_large"
   | "not_found"
   | "provider_error"
   | "configuration_error"

@@ -60,7 +60,7 @@ export async function createPresignedUpload(input: {
   prefix?: string;
   expiresInSeconds?: number;
 }): Promise<{ key: string; uploadUrl: string; publicUrl: string }> {
-  const extension = input.mimeType.split("/")[1] || "bin";
+  const extension = extensionForMimeType(input.mimeType);
   const key = `${input.prefix || "uploads"}/${new Date().toISOString().slice(0, 10)}/${randomUUID()}.${extension}`;
   const command = new PutObjectCommand({
     Bucket: getBucket(),
@@ -84,7 +84,7 @@ export async function uploadBuffer(input: {
   mimeType: string;
   prefix: string;
 }): Promise<StoredAsset> {
-  const extension = input.mimeType.split("/")[1] || "bin";
+  const extension = extensionForMimeType(input.mimeType);
   const key = `${input.prefix}/${new Date().toISOString().slice(0, 10)}/${randomUUID()}.${extension}`;
   if (shouldUseLocalStorage()) {
     return {
@@ -108,4 +108,11 @@ export async function uploadBuffer(input: {
     url: getPublicAssetUrl(key),
     mimeType: input.mimeType
   };
+}
+
+function extensionForMimeType(mimeType: string): string {
+  if (mimeType === "image/jpeg") return "jpg";
+  if (mimeType === "image/vnd.adobe.photoshop") return "psd";
+  if (mimeType === "application/zip") return "zip";
+  return mimeType.split("/")[1] || "bin";
 }

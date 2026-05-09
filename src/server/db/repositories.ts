@@ -12,12 +12,51 @@ type AssetInput = {
   taskId?: string;
   userId?: string | null;
   anonymousDeviceId?: string | null;
-  assetType: "reference" | "mask" | "result";
+  assetType: AssetType;
   storageKey: string;
   url: string;
   mimeType?: string | null;
   width?: number | null;
   height?: number | null;
+};
+
+export type AssetType = "reference" | "mask" | "result" | "export_source" | "export_result";
+
+export type AssetRecord = {
+  id: string;
+  taskId: string | null;
+  userId: string | null;
+  anonymousDeviceId: string | null;
+  assetType: AssetType;
+  storageKey: string;
+  url: string;
+  mimeType: string | null;
+  width: number | null;
+  height: number | null;
+  createdAt: string;
+};
+
+export type ExportAuditInput = {
+  actor: Actor;
+  format: "slice-zip" | "psd";
+  sourceType: string;
+  status: "queued" | "running" | "succeeded" | "failed";
+  inputAssetIds: string[];
+  resultAssetId?: string | null;
+  options?: Record<string, unknown>;
+  itemCount: number;
+  sizeBytes?: number | null;
+  spendCredits?: number;
+};
+
+type LocalAsset = AssetRecord;
+
+type LocalExport = ExportAuditInput & {
+  id: string;
+  userId: string | null;
+  anonymousDeviceId: string | null;
+  createdAt: string;
+  updatedAt: string;
 };
 
 type LocalTask = {
@@ -27,7 +66,7 @@ type LocalTask = {
   status: "running" | "succeeded" | "failed";
   errorMessage: string | null;
   spendSource: SpendSource | null;
-  assets: Array<AssetInput & { id: string }>;
+  assets: LocalAsset[];
   createdAt: string;
   updatedAt: string;
 };
@@ -51,6 +90,8 @@ type LocalQuotaBalance = {
 type LocalRepository = {
   sessions: LocalSession[];
   tasks: LocalTask[];
+  assets: LocalAsset[];
+  exports: LocalExport[];
   userBalances: Map<string, LocalQuotaBalance>;
 };
 
@@ -100,6 +141,8 @@ function getLocalRepository(): LocalRepository {
     globalThis.lumioLocalRepository = {
       sessions: [],
       tasks: [],
+      assets: [],
+      exports: [],
       userBalances: new Map()
     };
   }
@@ -349,21 +392,26 @@ export async function markTaskSucceeded(input: {
   actor: Actor;
   spendSource: SpendSource;
   assets: AssetInput[];
-}): Promise<void> {
+}): Promise<string[]> {
   if (shouldUseLocalRepository()) {
+    let assetIds: string[] = [];
     const task = findLocalTask(input.actor, input.taskId);
     if (task) {
+      const assets = input.assets.map((asset) =>
+        buildLocalAsset({
+          ...asset,
+          taskId: input.taskId,
+          userId: input.actor.type === "user" ? input.actor.userId : null,
+          anonymousDeviceId:
+            input.actor.type === "anonymous" ? input.actor.anonymousDeviceId : null
+        })
+      );
       task.status = "succeeded";
       task.spendSource = input.spendSource;
       task.updatedAt = new Date().toISOString();
-      task.assets = input.assets.map((asset) => ({
-        ...asset,
-        id: randomUUID(),
-        taskId: input.taskId,
-        userId: input.actor.type === "user" ? input.actor.userId : null,
-        anonymousDeviceId:
-          input.actor.type === "anonymous" ? input.actor.anonymousDeviceId : null
-      }));
+      task.assets = assets;
+      assetIds = assets.map((asset) => asset.id);
+      getLocalRepository().assets.unshift(...assets);
     }
 
     if (input.actor.type === "user") {
@@ -376,10 +424,10 @@ export async function markTaskSucceeded(input: {
         balance.paidCredits = Math.max(0, balance.paidCredits - 1);
       }
     }
-    return;
+    return assetIds;
   }
 
-  await transaction(async (client) => {
+  return transaction(async (client) => {
     await client.query(
       `
         update generation_tasks
@@ -389,14 +437,16 @@ export async function markTaskSucceeded(input: {
       [input.taskId, input.spendSource]
     );
 
+    const assetIds: string[] = [];
     for (const asset of input.assets) {
-      await insertAsset(client, {
+      const assetId = await insertAsset(client, {
         ...asset,
         taskId: input.taskId,
         userId: input.actor.type === "user" ? input.actor.userId : null,
         anonymousDeviceId:
           input.actor.type === "anonymous" ? input.actor.anonymousDeviceId : null
       });
+      assetIds.push(assetId);
     }
 
     if (input.actor.type === "user") {
@@ -426,6 +476,8 @@ export async function markTaskSucceeded(input: {
         );
       }
     }
+
+    return assetIds;
   });
 }
 
@@ -541,10 +593,92 @@ export async function getTask(actor: Actor, taskId: string): Promise<unknown | n
 
 export async function recordUploadedAsset(input: AssetInput): Promise<string> {
   if (shouldUseLocalRepository()) {
-    return randomUUID();
+    const asset = buildLocalAsset(input);
+    getLocalRepository().assets.unshift(asset);
+    return asset.id;
   }
 
   return transaction((client) => insertAsset(client, input));
+}
+
+export async function getAssetForActor(
+  actor: Actor,
+  assetId: string
+): Promise<AssetRecord | null> {
+  if (shouldUseLocalRepository()) {
+    return (
+      getLocalRepository().assets.find((asset) => asset.id === assetId && ownsLocalAsset(actor, asset)) ??
+      null
+    );
+  }
+
+  const ownerColumn = actor.type === "user" ? "user_id" : "anonymous_device_id";
+  const ownerId = actor.type === "user" ? actor.userId : actor.anonymousDeviceId;
+  const result = await query<AssetRecord>(
+    `
+      select
+        id,
+        task_id as "taskId",
+        user_id as "userId",
+        anonymous_device_id as "anonymousDeviceId",
+        asset_type as "assetType",
+        storage_key as "storageKey",
+        url,
+        mime_type as "mimeType",
+        width,
+        height,
+        created_at as "createdAt"
+      from assets
+      where id = $1 and ${ownerColumn} = $2
+    `,
+    [assetId, ownerId]
+  );
+
+  return result.rows[0] ?? null;
+}
+
+export async function recordExport(input: ExportAuditInput): Promise<string> {
+  const id = randomUUID();
+  if (shouldUseLocalRepository()) {
+    const now = new Date().toISOString();
+    getLocalRepository().exports.unshift({
+      ...input,
+      id,
+      userId: input.actor.type === "user" ? input.actor.userId : null,
+      anonymousDeviceId:
+        input.actor.type === "anonymous" ? input.actor.anonymousDeviceId : null,
+      createdAt: now,
+      updatedAt: now
+    });
+    return id;
+  }
+
+  await query(
+    `
+      insert into exports (
+        id, actor_type, user_id, anonymous_device_id, format, source_type, status,
+        input_asset_ids, result_asset_id, options, item_count, size_bytes, spend_credits
+      )
+      values ($1, $2, $3, $4, $5, $6, $7, $8::uuid[], $9, $10, $11, $12, $13)
+    `,
+    [
+      id,
+      input.actor.type,
+      input.actor.type === "user" ? input.actor.userId : null,
+      input.actor.type === "anonymous" ? input.actor.anonymousDeviceId : null,
+      input.format,
+      input.sourceType,
+      input.status,
+      input.inputAssetIds,
+      input.resultAssetId ?? null,
+      JSON.stringify(input.options ?? {}),
+      input.itemCount,
+      input.sizeBytes ?? null,
+      input.spendCredits ?? 0
+    ]
+  );
+
+  return id;
 }
 
 export async function createSession(input: {
@@ -900,6 +1034,30 @@ function ownsLocalTask(actor: Actor, task: LocalTask): boolean {
     task.actor.type === "anonymous" &&
     task.actor.anonymousDeviceId === actor.anonymousDeviceId
   );
+}
+
+function ownsLocalAsset(actor: Actor, asset: LocalAsset): boolean {
+  if (actor.type === "user") {
+    return asset.userId === actor.userId;
+  }
+
+  return asset.anonymousDeviceId === actor.anonymousDeviceId;
+}
+
+function buildLocalAsset(input: AssetInput): LocalAsset {
+  return {
+    id: randomUUID(),
+    taskId: input.taskId ?? null,
+    userId: input.userId ?? null,
+    anonymousDeviceId: input.anonymousDeviceId ?? null,
+    assetType: input.assetType,
+    storageKey: input.storageKey,
+    url: input.url,
+    mimeType: input.mimeType ?? null,
+    width: input.width ?? null,
+    height: input.height ?? null,
+    createdAt: new Date().toISOString()
+  };
 }
 
 function findLocalTask(actor: Actor, taskId: string): LocalTask | undefined {

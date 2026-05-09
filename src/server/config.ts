@@ -7,6 +7,14 @@ export type AppConfig = {
   openaiApiKey?: string;
   openaiBaseUrl: string;
   geminiApiKey?: string;
+  export: {
+    maxSlices: number;
+    maxCanvasPixels: number;
+    maxSourceBytes: number;
+    inlineTimeoutMs: number;
+    psdEnabled: boolean;
+    aiSegmentEnabled: boolean;
+  };
   s3: {
     endpoint?: string;
     region: string;
@@ -17,7 +25,7 @@ export type AppConfig = {
   };
 };
 
-export function getAppConfig(env = process.env): AppConfig {
+export function getAppConfig(env: Record<string, string | undefined> = process.env): AppConfig {
   return {
     lumioApiBaseUrl: env.LUMIO_API_BASE_URL || "https://api.lumio.games",
     jwtSecret: env.JWT_SECRET,
@@ -27,6 +35,14 @@ export function getAppConfig(env = process.env): AppConfig {
     openaiApiKey: env.OPENAI_API_KEY,
     openaiBaseUrl: normalizeBaseUrl(env.OPENAI_BASE_URL || "https://api.openai.com"),
     geminiApiKey: env.GEMINI_API_KEY,
+    export: {
+      maxSlices: parsePositiveInt(env.EXPORT_MAX_SLICES, 128),
+      maxCanvasPixels: parsePositiveInt(env.EXPORT_MAX_CANVAS_PIXELS, 67_108_864),
+      maxSourceBytes: parsePositiveInt(env.EXPORT_MAX_SOURCE_BYTES, 104_857_600),
+      inlineTimeoutMs: parsePositiveInt(env.EXPORT_INLINE_TIMEOUT_MS, 45_000),
+      psdEnabled: env.PSD_EXPORT_ENABLED !== "false",
+      aiSegmentEnabled: env.ASSET_EDITOR_AI_SEGMENT_ENABLED === "true"
+    },
     s3: {
       endpoint: env.S3_ENDPOINT,
       region: env.S3_REGION || "auto",
@@ -48,4 +64,13 @@ export function requireEnv(value: string | undefined, name: string): string {
 
 function normalizeBaseUrl(value: string): string {
   return value.replace(/\/+$/, "");
+}
+
+function parsePositiveInt(value: string | undefined, fallback: number): number {
+  if (!value) {
+    return fallback;
+  }
+
+  const parsed = Number.parseInt(value, 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
 }

@@ -9,7 +9,7 @@ export const runtime = "nodejs";
 
 const uploadSchema = z.object({
   mimeType: z.string().regex(/^image\/(png|jpeg|jpg|webp)$/),
-  assetType: z.enum(["reference", "mask"]).default("reference")
+  assetType: z.enum(["reference", "mask", "export_source"]).default("reference")
 });
 
 export async function POST(request: NextRequest) {
@@ -29,7 +29,7 @@ export async function POST(request: NextRequest) {
       prefix: `${body.data.assetType}/${owner}`
     });
 
-    await recordUploadedAsset({
+    const assetId = await recordUploadedAsset({
       userId: context.actor.type === "user" ? context.actor.userId : null,
       anonymousDeviceId:
         context.actor.type === "anonymous" ? context.actor.anonymousDeviceId : null,
@@ -40,6 +40,7 @@ export async function POST(request: NextRequest) {
     });
 
     const response = jsonOk({
+      assetId,
       key: presign.key,
       uploadUrl: presign.uploadUrl,
       url: presign.publicUrl,

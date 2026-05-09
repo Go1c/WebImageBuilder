@@ -20,7 +20,7 @@ import { uploadBuffer, type StoredAsset } from "../storage/s3";
 export type GenerateResult = {
   taskId: string;
   status: "succeeded";
-  images: StoredAsset[];
+  images: Array<StoredAsset & { id: string }>;
   quota: ReturnType<typeof getQuotaSnapshot>;
 };
 
@@ -68,7 +68,7 @@ export async function generateImagesForActor(input: {
       )
     );
 
-    await markTaskSucceeded({
+    const assetIds = await markTaskSucceeded({
       taskId,
       actor: input.actor,
       spendSource: spend.spendSource as SpendSource,
@@ -87,7 +87,10 @@ export async function generateImagesForActor(input: {
     return {
       taskId,
       status: "succeeded",
-      images: stored,
+      images: stored.map((asset, index) => ({
+        ...asset,
+        id: assetIds[index] ?? asset.key
+      })),
       quota: getQuotaSnapshot({
         actorType: quotaState.actorType,
         anonymousUsed: spend.nextAnonymousUsed,
