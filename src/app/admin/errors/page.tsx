@@ -82,6 +82,8 @@ export default function ErrorsPage() {
         <div className="ad-spacer" />
         <select className="ad-chip" value={model} onChange={(e) => setModel(e.target.value)}>
           <option value="">全部模型</option>
+          <option value="gpt-image-2.6-flare">gpt-image-2.6-flare</option>
+          <option value="gpt-image-2.6-sunburst">gpt-image-2.6-sunburst</option>
           <option value="gpt-image-2.5">gpt-image-2.5</option>
           <option value="gpt-image-2.5-2k">gpt-image-2.5-2k</option>
           <option value="gpt-image-2.5-4k">gpt-image-2.5-4k</option>

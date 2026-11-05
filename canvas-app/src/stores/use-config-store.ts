@@ -66,10 +66,10 @@ const LUMIO_CANVAS_API_BASE =
 
 // Must stay identical to src/server/domain/models.ts `modelKeys`.
 // Hosted SPA is public/canvas — rebuild it after changing this list.
+const DEFAULT_IMAGE_MODEL_ID = "gpt-image-2.6-flare";
 const DEFAULT_IMAGE_MODEL_IDS = [
-    "gpt-image-2.5",
-    "gpt-image-2.5-2k",
-    "gpt-image-2.5-4k",
+    "gpt-image-2.6-flare",
+    "gpt-image-2.6-sunburst",
     "gemini-3.1-flash-image-preview",
     "gemini-3-pro-image",
     "gemini-3.1-flash-image",
@@ -77,6 +77,15 @@ const DEFAULT_IMAGE_MODEL_IDS = [
     "grok-imagine-image",
     "grok-imagine",
 ];
+// 持久化配置会和默认列表取并集。这些已下架 ID 不删的话，画布下拉会继续显示旧 GPT 模型。
+const RETIRED_IMAGE_MODEL_IDS = new Set([
+    "gpt-image-2",
+    "gpt-image-2-2k",
+    "gpt-image-2-4k",
+    "gpt-image-2.5",
+    "gpt-image-2.5-2k",
+    "gpt-image-2.5-4k",
+]);
 const DEFAULT_CHANNEL_MODELS = [...DEFAULT_IMAGE_MODEL_IDS, "gpt-5.5"];
 const DEFAULT_IMAGE_MODEL_OPTIONS = DEFAULT_IMAGE_MODEL_IDS.map((model) => `default::${model}`);
 
@@ -95,8 +104,8 @@ export const defaultConfig: AiConfig = {
             models: [...DEFAULT_CHANNEL_MODELS],
         },
     ],
-    model: "default::gpt-image-2.5",
-    imageModel: "default::gpt-image-2.5",
+    model: `default::${DEFAULT_IMAGE_MODEL_ID}`,
+    imageModel: `default::${DEFAULT_IMAGE_MODEL_ID}`,
     videoModel: "default::grok-imagine-video",
     textModel: "default::gpt-5.5",
     audioModel: "default::gpt-4o-mini-tts",
@@ -239,7 +248,7 @@ export const useConfigStore = create<ConfigStore>()(
                     baseUrl: LUMIO_CANVAS_API_BASE,
                     apiFormat: "openai" as const,
                     models: uniqueRawModels([
-                        ...channel.models,
+                        ...withoutRetiredImageModels(channel.models),
                         ...(index === 0 ? DEFAULT_CHANNEL_MODELS : []),
                     ]),
                 }));
@@ -254,7 +263,10 @@ export const useConfigStore = create<ConfigStore>()(
                         apiFormat: "openai",
                         channels,
                         models,
-                        imageModel: normalizeModelOptionValue(config.imageModel || config.model, channels),
+                        model: retiredImageModelSelection(config.model) ? defaultConfig.imageModel : config.model,
+                        imageModel: retiredImageModelSelection(config.imageModel || config.model)
+                            ? defaultConfig.imageModel
+                            : normalizeModelOptionValue(config.imageModel || config.model, channels),
                         videoModel: normalizeModelOptionValue(config.videoModel || "grok-imagine-video", channels),
                         // 在线助手统一用文本模型 gpt-5.5（后端 /responses 也强制它）。
                         textModel: "default::gpt-5.5",
@@ -269,9 +281,11 @@ export const useConfigStore = create<ConfigStore>()(
                         videoWatermark: config.videoWatermark || "false",
                         canvasImageCount: config.canvasImageCount || "3",
                         imageModels: uniqueModelOptions([
-                            ...(Array.isArray(persistedConfig.imageModels)
-                                ? normalizeModelList(config.imageModels, channels)
-                                : filterModelsByCapability(models, "image")),
+                            ...withoutRetiredImageModels(
+                                Array.isArray(persistedConfig.imageModels)
+                                    ? normalizeModelList(config.imageModels, channels)
+                                    : filterModelsByCapability(models, "image"),
+                            ),
                             ...DEFAULT_IMAGE_MODEL_OPTIONS,
                         ]),
                         videoModels: Array.isArray(persistedConfig.videoModels) ? normalizeModelList(config.videoModels, channels) : filterModelsByCapability(models, "video"),
@@ -331,7 +345,7 @@ export function modelOptionName(value: string) {
 export function modelOptionLabel(_config: AiConfig, value: string) {
     // Unified product: the canvas uses the hosted Lumio backend's model list as
     // the single source of truth, so model options read as clean names
-    // ("gpt-image-2.5") with no channel suffix — matching the main studio picker.
+    // ("gpt-image-2.6-flare") with no channel suffix — matching the main studio picker.
     const decoded = decodeChannelModel(value);
     return decoded ? decoded.model : value;
 }
@@ -412,6 +426,14 @@ function normalizeApiFormat(apiFormat: unknown): ApiCallFormat {
 
 function uniqueRawModels(models: string[]) {
     return Array.from(new Set((models || []).map((model) => modelOptionName(model).trim()).filter(Boolean)));
+}
+
+function withoutRetiredImageModels(models: string[]) {
+    return models.filter((model) => !RETIRED_IMAGE_MODEL_IDS.has(modelOptionName(model)));
+}
+
+function retiredImageModelSelection(value: string | undefined) {
+    return RETIRED_IMAGE_MODEL_IDS.has(modelOptionName(value || ""));
 }
 
 function uniqueModelOptions(models: string[]) {

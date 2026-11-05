@@ -6,6 +6,8 @@ const PRICE: Record<string, number> = {
   "gpt-image-2.5": 0.04,
   "gpt-image-2.5-2k": 0.08,
   "gpt-image-2.5-4k": 0.16,
+  "gpt-image-2.6-flare": 0.04,
+  "gpt-image-2.6-sunburst": 0.04,
   "gemini-2.5-flash-image": 0.03
 };
 const DEFAULT_PRICE = 0.03;

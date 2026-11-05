@@ -519,9 +519,9 @@ function buildGeneration(): NormalizedGenerationInput {
   return {
     prompt: "A blue circle",
     mode: "text-to-image",
-    model: "gpt-image-2.5",
+    model: "gpt-image-2.6-flare",
     provider: "openai",
-    providerModel: "gpt-image-2.5",
+    providerModel: "gpt-image-2.6-flare",
     size: "1024x1024",
     resolution: "1K",
     quality: "standard",

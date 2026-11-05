@@ -21,7 +21,7 @@ describe.skipIf(!live)("live Lumio image providers", { timeout: 180_000, sequent
       family: "GPT",
       keyName: "OPENAI_API_KEY",
       provider: "openai" as Provider,
-      model: "gpt-image-2.5" as ModelKey
+      model: "gpt-image-2.6-flare" as ModelKey
     },
     {
       family: "Gemini",

@@ -3,9 +3,8 @@ import { z } from "zod";
 export type Provider = "openai" | "gemini" | "grok";
 export type ModelGroup = "GPT" | "Gemini" | "Grok";
 export type ModelKey =
-  | "gpt-image-2.5"
-  | "gpt-image-2.5-2k"
-  | "gpt-image-2.5-4k"
+  | "gpt-image-2.6-flare"
+  | "gpt-image-2.6-sunburst"
   | "gemini-3.1-flash-image-preview"
   | "gemini-3-pro-image"
   | "gemini-3.1-flash-image"
@@ -62,38 +61,24 @@ export type NormalizedGenerationInput = {
 
 const modelGroupOrder: ModelGroup[] = ["GPT", "Gemini", "Grok"];
 
-const gptImage25ResolutionFamily: Record<ImageResolutionTier, ModelKey> = {
-  "1K": "gpt-image-2.5",
-  "2K": "gpt-image-2.5-2k",
-  "4K": "gpt-image-2.5-4k"
-};
-
-export const DEFAULT_IMAGE_MODEL: ModelKey = "gpt-image-2.5";
+export const DEFAULT_IMAGE_MODEL: ModelKey = "gpt-image-2.6-flare";
 
 const modelOptions: Record<ModelKey, ModelOption> = {
-  "gpt-image-2.5": {
-    key: "gpt-image-2.5",
-    label: "gpt-image-2.5",
+  "gpt-image-2.6-flare": {
+    key: "gpt-image-2.6-flare",
+    label: "gpt-image-2.6-flare",
     group: "GPT",
     provider: "openai",
-    providerModel: "gpt-image-2.5",
-    description: "适合 1K 高质量文生图、参考图和编辑。"
+    providerModel: "gpt-image-2.6-flare",
+    description: "更快的 GPT Image 2.6，适合文生图、参考图和编辑。"
   },
-  "gpt-image-2.5-2k": {
-    key: "gpt-image-2.5-2k",
-    label: "gpt-image-2.5-2k",
+  "gpt-image-2.6-sunburst": {
+    key: "gpt-image-2.6-sunburst",
+    label: "gpt-image-2.6-sunburst",
     group: "GPT",
     provider: "openai",
-    providerModel: "gpt-image-2.5-2k",
-    description: "适合 2K 高质量文生图、参考图和编辑。"
-  },
-  "gpt-image-2.5-4k": {
-    key: "gpt-image-2.5-4k",
-    label: "gpt-image-2.5-4k",
-    group: "GPT",
-    provider: "openai",
-    providerModel: "gpt-image-2.5-4k",
-    description: "适合 4K 高质量文生图、参考图和编辑。"
+    providerModel: "gpt-image-2.6-sunburst",
+    description: "更高质量、编辑更稳定的 GPT Image 2.6。"
   },
   "gemini-3.1-flash-image-preview": {
     key: "gemini-3.1-flash-image-preview",
@@ -190,9 +175,8 @@ const generationInputSchema = z.object({
   prompt: z.string().trim().min(1).max(4000),
   mode: z.enum(["text-to-image", "image-to-image", "inpaint", "variation"]),
   model: z.enum([
-    "gpt-image-2.5",
-    "gpt-image-2.5-2k",
-    "gpt-image-2.5-4k",
+    "gpt-image-2.6-flare",
+    "gpt-image-2.6-sunburst",
     "gemini-3.1-flash-image-preview",
     "gemini-3-pro-image",
     "gemini-3.1-flash-image",
@@ -255,19 +239,12 @@ export function clampResolutionForModel(
   return getModelOption(model).provider === "grok" ? getGrokBillingSize(resolution) : resolution;
 }
 
-export function isGptImage2ResolutionFamily(model: ModelKey): boolean {
-  return (Object.values(gptImage25ResolutionFamily) as ModelKey[]).includes(model);
-}
-
+// Flare / Sunburst 是速度与质量两档，不是 1K/2K/4K 分辨率族。改分辨率保持当前模型。
 export function nextStudioModelForResolutionChange(
   model: ModelKey,
-  resolution: ImageResolutionTier
+  _resolution: ImageResolutionTier
 ): ModelKey {
-  if (!isGptImage2ResolutionFamily(model)) {
-    return model;
-  }
-
-  return gptImage25ResolutionFamily[resolution];
+  return model;
 }
 
 export function normalizeGenerationInput(input: unknown): NormalizedGenerationInput {
